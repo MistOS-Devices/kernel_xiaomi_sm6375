@@ -89,6 +89,7 @@ static int32_t cam_flash_driver_cmd(struct cam_flash_ctrl *fctrl,
 			goto release_mutex;
 		}
 		fctrl->flash_state = CAM_FLASH_STATE_ACQUIRE;
+		fctrl->torch_strength_override = -1;
 		break;
 	}
 	case CAM_RELEASE_DEV: {
@@ -418,13 +419,15 @@ static int cam_flash_init_subdev(struct cam_flash_ctrl *fctrl)
 
 /*
  * torch_strength: torch LED current (register 0x04) for the running flash
- * session, 1..CAM_FLASH_TORCH_STRENGTH_MAX. Writing 0 drops the override.
+ * session, 1..CAM_FLASH_TORCH_STRENGTH_MAX. Writing 0 drops the override and,
+ * when the flash is powered and active, clears the hardware torch current as
+ * an emergency fallback.
  *
- * The value is only accepted while the camera HAL has powered and configured
- * this device. The handler never touches power, CCI client parameters or
- * flash_state; those belong to the HAL. The override is dropped again when
- * the HAL stops or releases the device, so it never leaks into a later
- * session.
+ * A non-zero value is only accepted while the camera HAL has powered and
+ * configured this device. The handler never touches power, CCI client
+ * parameters or flash_state; those belong to the HAL. The override is dropped
+ * again when the HAL stops, flushes or releases the device, so it never leaks
+ * into a later session.
  */
 static ssize_t torch_strength_store(struct device *dev,
 	struct device_attribute *attr, const char *buf, size_t count)
@@ -444,14 +447,14 @@ static ssize_t torch_strength_store(struct device *dev,
 
 	mutex_lock(&fctrl->flash_mutex);
 
-	if (val == 0) {
+	if (val == 0)
 		fctrl->torch_strength_override = -1;
-		goto unlock;
-	}
 
 	if (!fctrl->is_regulator_enabled ||
 		((fctrl->flash_state != CAM_FLASH_STATE_CONFIG) &&
 		(fctrl->flash_state != CAM_FLASH_STATE_START))) {
+		if (val == 0)
+			goto unlock;
 		rc = -ENODEV;
 		goto unlock;
 	}
@@ -470,7 +473,7 @@ static ssize_t torch_strength_store(struct device *dev,
 	if (rc < 0)
 		CAM_ERR(CAM_FLASH, "torch strength %d write failed: %d",
 			val, rc);
-	else
+	else if (val > 0)
 		fctrl->torch_strength_override = val;
 
 unlock:

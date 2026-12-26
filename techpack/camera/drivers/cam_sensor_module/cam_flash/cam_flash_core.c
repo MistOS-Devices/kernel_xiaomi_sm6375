@@ -330,6 +330,9 @@ int cam_flash_i2c_flush_request(struct cam_flash_ctrl *fctrl,
 			"Flush request id:%lld not found in the pending list",
 			req_id);
 
+	if (type == FLUSH_ALL)
+		fctrl->torch_strength_override = -1;
+
 	return rc;
 }
 
@@ -467,6 +470,7 @@ int cam_flash_off(struct cam_flash_ctrl *flash_ctrl)
 		return -EINVAL;
 	}
 	CAM_DBG(CAM_FLASH, "Flash OFF Triggered");
+	flash_ctrl->torch_strength_override = -1;
 	if (flash_ctrl->switch_trigger)
 		cam_res_mgr_led_trigger_event(flash_ctrl->switch_trigger,
 			(enum led_brightness)LED_SWITCH_OFF);
@@ -712,7 +716,8 @@ static void cam_flash_apply_torch_strength(struct cam_flash_ctrl *fctrl,
 
 	for (i = 0; i < settings->size; i++) {
 		if (settings->reg_setting[i].reg_addr ==
-			CAM_FLASH_TORCH_CURRENT_REG)
+			CAM_FLASH_TORCH_CURRENT_REG &&
+			settings->reg_setting[i].reg_data != 0)
 			settings->reg_setting[i].reg_data =
 				fctrl->torch_strength_override;
 	}
@@ -1374,6 +1379,7 @@ int cam_flash_i2c_pkt_parser(struct cam_flash_ctrl *fctrl, void *arg)
 		}
 
 		CAM_DBG(CAM_FLASH, "Received Stream off Settings");
+		fctrl->torch_strength_override = -1;
 		i2c_data = &(fctrl->i2c_data);
 		fctrl->streamoff_count = fctrl->streamoff_count + 1;
 		i2c_reg_settings       = &i2c_data->streamoff_settings;
